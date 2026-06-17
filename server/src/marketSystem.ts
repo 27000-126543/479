@@ -157,8 +157,12 @@ export class MarketSystem {
         message: `购买成功！已花费 ${listingRow.price} 金币（5%手续费）`,
         listing: updatedListing,
         saleInfo: {
+          id: listingId,
           listingId,
+          itemType: listingRow.item_type,
+          itemId: listingRow.item_id,
           itemName: listingRow.item_name,
+          itemRarity: listingRow.item_rarity,
           price: listingRow.price,
           sellerId: listingRow.seller_id,
           sellerName: listingRow.seller_name,

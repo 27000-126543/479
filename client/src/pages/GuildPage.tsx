@@ -154,12 +154,39 @@ function GuildPage() {
     try {
       const result = await api.contributeGuild(player.id, contributeMats, contributeGold);
       message.success(result.message);
+
+      const matParts: string[] = [];
+      for (const [key, amt] of Object.entries(contributeMats)) {
+        if (amt > 0) {
+          const opt = MATERIAL_OPTIONS.find(m => m.key === key);
+          matParts.push(`${opt?.icon || '📦'}${opt?.name || key} x${amt}`);
+        }
+      }
+      if (contributeGold > 0) {
+        matParts.push(`💰金币 ${contributeGold.toLocaleString()}`);
+      }
+      const fakeContribution = Math.floor((totalMats * 10 + contributeGold) / 10);
+
+      const fakeLog = {
+        id: `local_${Date.now()}`,
+        playerId: player.id,
+        playerName: player.name,
+        type: 'contribute',
+        content: `贡献了 ${matParts.join('、')}，获得 ${fakeContribution} 贡献值`,
+        materials: { ...contributeMats },
+        gold: contributeGold,
+        contribution: fakeContribution,
+        createdAt: Date.now(),
+      };
+      setGuildLogs(prev => [fakeLog, ...prev]);
+
       setContributeGold(0);
       setContributeMats({ wood: 0, stone: 0, crystal: 0, magic_core: 0 });
       await Promise.all([
         refreshPlayerData(player.id),
         loadGuilds(),
         myGuild && loadUpgradeProgress(myGuild.id),
+        myGuild && loadGuildLogs(myGuild.id),
       ]);
     } catch (error: any) {
       message.error(error.message || '贡献失败');

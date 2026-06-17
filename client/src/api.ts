@@ -154,7 +154,7 @@ export const api = {
     request<any>(`/player/${playerId}/rank`),
   
   getActiveTrips: (playerId: string) =>
-    request<any>(`/trips/${playerId}`),
+    request<any>(`/player/${playerId}/trips`),
   
   getDispatchRecords: (playerId: string, limit?: number) =>
     request<any>(`/player/${playerId}/dispatch-records${limit ? `?limit=${limit}` : ''}`),

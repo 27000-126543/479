@@ -385,9 +385,9 @@ function VehiclesPage() {
                   <div style={{ color: '#a1a1aa', fontSize: 11, marginBottom: 2 }}>
                     线路: {record.routeName}
                   </div>
-                  {record.action === 'withdraw' && record.passengers > 0 && (
+                  {record.action === 'withdraw' && (
                     <div style={{ color: '#fbbf24', fontSize: 11, marginBottom: 2 }}>
-                      撤回时载客: {record.passengers} 人
+                      撤回时载客: {record.passengers || 0} 人
                     </div>
                   )}
                   {record.startStop && (

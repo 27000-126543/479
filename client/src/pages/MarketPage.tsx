@@ -100,7 +100,34 @@ function MarketPage() {
   };
 
   const handleBuy = async (listingId: string) => {
-    if (!player) return;
+    if (!player) {
+      message.error('请先登录或注册账号');
+      return;
+    }
+
+    const listing = listings.find(l => l.id === listingId) || myListings.find(l => l.id === listingId);
+    if (!listing) {
+      message.error('商品不存在，请刷新列表');
+      loadListings();
+      return;
+    }
+
+    if (listing.status !== 'active') {
+      message.error('商品已售出或已取消');
+      loadListings();
+      loadMyListings();
+      return;
+    }
+
+    if (player.id === listing.sellerId) {
+      message.error('不能购买自己上架的商品');
+      return;
+    }
+
+    if (player.gold < listing.price) {
+      message.error(`💰 金币不足！需要 ${listing.price.toLocaleString()} 金币，当前只有 ${player.gold.toLocaleString()} 金币`);
+      return;
+    }
 
     try {
       const result = await api.buyListing(listingId, player.id);
@@ -325,9 +352,8 @@ function MarketPage() {
             block 
             icon={<DollarOutlined />}
             onClick={() => handleBuy(listing.id)}
-            disabled={!player || player.gold < listing.price || player.id === listing.sellerId}
           >
-            {player?.id === listing.sellerId ? '自己的商品' : '立即购买'}
+            立即购买
           </Button>
         )
       ) : (
