@@ -44,7 +44,21 @@ export class MarketSystem {
     const seller = playerManager.getPlayer(sellerId);
     if (!seller) return { success: false, message: '玩家不存在' };
 
-    if (price <= 0) return { success: false, message: '价格必须大于0' };
+    if (!itemName || !itemName.trim()) {
+      return { success: false, message: '商品名称不能为空' };
+    }
+    if (itemName.trim().length > 50) {
+      return { success: false, message: '商品名称不能超过50个字符' };
+    }
+    if (!price || price <= 0) {
+      return { success: false, message: '价格必须大于0' };
+    }
+    if (!Number.isInteger(price)) {
+      return { success: false, message: '价格必须是整数' };
+    }
+    if (price > 9999999) {
+      return { success: false, message: '价格不能超过9,999,999金币' };
+    }
 
     const history = this.getPriceHistory(itemType, itemRarity);
     let suggestedMin: number, suggestedMax: number;

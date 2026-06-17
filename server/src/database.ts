@@ -76,17 +76,19 @@ export class WrappedDatabase {
     } catch (e) {}
   }
 
-  transaction(fn: () => any): any {
-    db.run('BEGIN TRANSACTION');
-    try {
-      const result = fn();
-      db.run('COMMIT');
-      saveDb();
-      return result;
-    } catch (e) {
-      db.run('ROLLBACK');
-      throw e;
-    }
+  transaction(fn: (...args: any[]) => any): (...args: any[]) => any {
+    return (...args: any[]) => {
+      db.run('BEGIN TRANSACTION');
+      try {
+        const result = fn(...args);
+        db.run('COMMIT');
+        saveDb();
+        return result;
+      } catch (e) {
+        db.run('ROLLBACK');
+        throw e;
+      }
+    };
   }
 }
 

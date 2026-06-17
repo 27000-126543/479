@@ -10,6 +10,7 @@ import {
   broadcastPlayerUpdate, 
   broadcastVehiclesUpdate, 
   broadcastRoutesUpdate,
+  broadcastTripsUpdate,
   broadcastMarketUpdate,
   broadcastGlobalAnnouncement
 } from './websocket';
@@ -121,6 +122,7 @@ router.post('/player/:id/vehicles/:vehicleId/assign', (req: Request, res: Respon
 });
 
 router.post('/player/:id/vehicles/:vehicleId/remove', (req: Request, res: Response) => {
+  dispatchEngine.cancelTripsForVehicle(req.params.vehicleId);
   const success = playerManager.removeVehicleFromRoute(req.params.id, req.params.vehicleId);
   
   if (!success) {
@@ -129,6 +131,7 @@ router.post('/player/:id/vehicles/:vehicleId/remove', (req: Request, res: Respon
 
   broadcastVehiclesUpdate(req.params.id);
   broadcastRoutesUpdate(req.params.id);
+  broadcastTripsUpdate(req.params.id);
   
   res.json({ success: true });
 });

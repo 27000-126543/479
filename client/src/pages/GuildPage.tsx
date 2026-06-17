@@ -23,7 +23,7 @@ const MATERIAL_OPTIONS = [
 ];
 
 function GuildPage() {
-  const { player } = useGameStore();
+  const { player, refreshPlayerData } = useGameStore();
   const [guilds, setGuilds] = useState<Guild[]>([]);
   const [myGuild, setMyGuild] = useState<Guild | null>(null);
   const [createName, setCreateName] = useState('');
@@ -133,7 +133,11 @@ function GuildPage() {
       message.success(result.message);
       setContributeGold(0);
       setContributeMats({ wood: 0, stone: 0, crystal: 0, magic_core: 0 });
-      await Promise.all([loadGuilds(), myGuild && loadUpgradeProgress(myGuild.id)]);
+      await Promise.all([
+        refreshPlayerData(player.id),
+        loadGuilds(),
+        myGuild && loadUpgradeProgress(myGuild.id),
+      ]);
     } catch (error: any) {
       message.error(error.message || '贡献失败');
     }
@@ -418,13 +422,15 @@ function GuildPage() {
                               <InputNumber
                                 size="small"
                                 min={0}
-                                max={9999}
+                                max={99999}
+                                precision={0}
+                                step={1}
                                 value={contributeMats[m.key]}
                                 onChange={v => setContributeMats({
                                   ...contributeMats,
-                                  [m.key]: Math.max(0, v || 0),
+                                  [m.key]: Math.max(0, Math.floor(v || 0)),
                                 })}
-                                style={{ width: 70 }}
+                                style={{ width: 80 }}
                               />
                             </div>
                           </Col>
@@ -435,8 +441,11 @@ function GuildPage() {
                       <div style={{ color: '#a1a1aa', fontSize: 12, marginBottom: 4 }}>贡献金币</div>
                       <InputNumber
                         min={0}
+                        max={9999999}
+                        precision={0}
+                        step={100}
                         value={contributeGold}
-                        onChange={v => setContributeGold(Math.max(0, v || 0))}
+                        onChange={v => setContributeGold(Math.max(0, Math.floor(v || 0)))}
                         style={{ width: '100%' }}
                         addonAfter="💰金币"
                       />

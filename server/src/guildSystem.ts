@@ -107,12 +107,54 @@ export class GuildSystem {
     return { success: true, message: '已退出公会' };
   }
 
-  contributeMaterials(playerId: string, materials: Record<string, number>, gold: number = 0): { success: boolean; message: string } {
+  contributeMaterials(playerId: string, materials: Record<string, number>, gold: number = 0): { success: boolean; message: string; contribution?: number } {
     const db = getDb();
     const player = playerManager.getPlayer(playerId);
     
     if (!player?.guildId) return { success: false, message: '您未加入公会' };
-    if (gold > 0 && player.gold < gold) return { success: false, message: '金币不足' };
+
+    const validMaterials = ['wood', 'stone', 'crystal', 'magic_core'];
+    const cleanedMaterials: Record<string, number> = {};
+    let totalMaterialAmount = 0;
+    const MAX_PER_MATERIAL = 99999;
+
+    for (const [material, amount] of Object.entries(materials)) {
+      if (!validMaterials.includes(material)) continue;
+      
+      const num = Number(amount);
+      if (!Number.isFinite(num) || !Number.isInteger(num)) {
+        return { success: false, message: `${MATERIAL_NAMES[material] || material}数量必须是整数` };
+      }
+      if (num < 0) {
+        return { success: false, message: `${MATERIAL_NAMES[material] || material}数量不能为负数` };
+      }
+      if (num > MAX_PER_MATERIAL) {
+        return { success: false, message: `${MATERIAL_NAMES[material] || material}单次最多贡献 ${MAX_PER_MATERIAL.toLocaleString()}` };
+      }
+      if (num > 0) {
+        cleanedMaterials[material] = num;
+        totalMaterialAmount += num;
+      }
+    }
+
+    const goldNum = Number(gold);
+    if (goldNum < 0) {
+      return { success: false, message: '金币不能为负数' };
+    }
+    if (!Number.isInteger(goldNum)) {
+      return { success: false, message: '金币必须是整数' };
+    }
+    if (goldNum > 9999999) {
+      return { success: false, message: '单次金币贡献最多 9,999,999' };
+    }
+
+    if (totalMaterialAmount <= 0 && goldNum <= 0) {
+      return { success: false, message: '请至少贡献一种资源' };
+    }
+
+    if (goldNum > 0 && player.gold < goldNum) {
+      return { success: false, message: '金币不足' };
+    }
 
     const guild = this.getGuild(player.guildId);
     if (!guild) return { success: false, message: '公会不存在' };
@@ -120,14 +162,14 @@ export class GuildSystem {
     const newMaterials = { ...guild.materials };
     let totalValue = 0;
 
-    for (const [material, amount] of Object.entries(materials)) {
+    for (const [material, amount] of Object.entries(cleanedMaterials)) {
       newMaterials[material] = (newMaterials[material] || 0) + amount;
       totalValue += amount * 10;
     }
 
-    if (gold > 0) {
-      playerManager.updatePlayerGold(playerId, -gold);
-      totalValue += gold;
+    if (goldNum > 0) {
+      playerManager.updatePlayerGold(playerId, -goldNum);
+      totalValue += goldNum;
     }
 
     const contribution = Math.floor(totalValue / 10);
@@ -135,9 +177,9 @@ export class GuildSystem {
     db.prepare(`
       UPDATE guilds SET materials = ?, gold = gold + ?, total_contribution = total_contribution + ?
       WHERE id = ?
-    `).run(JSON.stringify(newMaterials), gold, contribution, guild.id);
+    `).run(JSON.stringify(newMaterials), goldNum, contribution, guild.id);
 
-    return { success: true, message: `贡献成功！获得 ${contribution} 贡献值` };
+    return { success: true, message: `贡献成功！获得 ${contribution} 贡献值`, contribution };
   }
 
   upgradeHub(guildId: string): { success: boolean; message: string } {

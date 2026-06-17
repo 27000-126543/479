@@ -45,31 +45,62 @@ function MarketPage() {
     try {
       const result = await api.buyListing(listingId, player.id);
       message.success(result.message);
-      // 立即刷新玩家数据（金币等）和列表
       await Promise.all([
         refreshPlayerData(player.id),
         loadListings(),
       ]);
     } catch (error: any) {
-      message.error(error.message || '购买失败');
+      const msg = error.message || '购买失败';
+      if (msg.includes('金币不足')) {
+        message.error('💰 金币不足，无法购买此商品');
+      } else if (msg.includes('自己的商品')) {
+        message.error('不能购买自己上架的商品');
+      } else if (msg.includes('已售出') || msg.includes('不存在')) {
+        message.error('商品已售出或不存在，请刷新列表');
+        loadListings();
+      } else {
+        message.error(msg);
+      }
     }
   };
 
   const handleSell = async () => {
     if (!player) return;
 
+    if (!sellForm.itemName.trim()) {
+      message.error('请输入商品名称');
+      return;
+    }
+    if (!sellForm.price || sellForm.price <= 0) {
+      message.error('价格必须大于0');
+      return;
+    }
+    if (!Number.isInteger(sellForm.price)) {
+      message.error('价格必须是整数');
+      return;
+    }
+
     try {
       const result = await api.createListing({
         sellerId: player.id,
         itemType: sellForm.itemType,
         itemId: `item_${Date.now()}`,
-        itemName: sellForm.itemName,
+        itemName: sellForm.itemName.trim(),
         itemRarity: sellForm.itemRarity,
         price: sellForm.price,
       });
       message.success(result.message);
       setSellModalVisible(false);
-      loadListings();
+      setSellForm({
+        itemType: 'route_license',
+        itemName: '',
+        itemRarity: 'common',
+        price: 5000,
+      });
+      await Promise.all([
+        loadListings(),
+        refreshPlayerData(player.id),
+      ]);
     } catch (error: any) {
       message.error(error.message || '上架失败');
     }

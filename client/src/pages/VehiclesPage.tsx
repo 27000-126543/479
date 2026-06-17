@@ -31,7 +31,7 @@ const RARITY_MULT: Record<Rarity, number> = {
 };
 
 function VehiclesPage() {
-  const { player, vehicles, routes, trips } = useGameStore();
+  const { player, vehicles, routes, trips, refreshPlayerData } = useGameStore();
   const [buyModalVisible, setBuyModalVisible] = useState(false);
   const [assignModalVisible, setAssignModalVisible] = useState(false);
   const [selectedVehicle, setSelectedVehicle] = useState<Vehicle | null>(null);
@@ -69,6 +69,7 @@ function VehiclesPage() {
     try {
       await api.removeVehicle(player.id, vehicleId);
       message.success('车辆已从线路移除');
+      await refreshPlayerData(player.id);
     } catch (error: any) {
       message.error(error.message || '移除失败');
     }

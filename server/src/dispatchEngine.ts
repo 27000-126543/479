@@ -229,8 +229,30 @@ export class DispatchEngine {
     const db = getDb();
     db.prepare('DELETE FROM active_trips WHERE id = ?').run(tripId);
     this.trips.delete(tripId);
+    this.queueBroadcast(trip.playerId);
 
     return true;
+  }
+
+  cancelTripsForVehicle(vehicleId: string): number {
+    const db = getDb();
+    let cancelledCount = 0;
+    let playerId: string | null = null;
+
+    for (const trip of this.trips.values()) {
+      if (trip.vehicleId === vehicleId) {
+        playerId = trip.playerId;
+        db.prepare('DELETE FROM active_trips WHERE id = ?').run(trip.id);
+        this.trips.delete(trip.id);
+        cancelledCount++;
+      }
+    }
+
+    if (playerId) {
+      this.queueBroadcast(playerId);
+    }
+
+    return cancelledCount;
   }
 
   calculateOptimalFrequency(route: Route, weatherMultiplier: number): number {
