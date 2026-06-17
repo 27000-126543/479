@@ -317,6 +317,14 @@ router.post('/guilds/:id/upgrade-hub', (req: Request, res: Response) => {
   res.json(result);
 });
 
+router.get('/guilds/:id/upgrade-progress', (req: Request, res: Response) => {
+  const progress = guildSystem.getHubUpgradeProgress(req.params.id);
+  if (!progress) {
+    return res.status(404).json({ error: '公会不存在' });
+  }
+  res.json(progress);
+});
+
 router.get('/reports/:playerId/daily', (req: Request, res: Response) => {
   const { date } = req.query;
   const reportDate = date as string || new Date().toISOString().split('T')[0];
@@ -331,6 +339,23 @@ router.get('/reports/:playerId/daily', (req: Request, res: Response) => {
 });
 
 router.get('/reports/:playerId/weekly', (req: Request, res: Response) => {
+  const player = playerManager.getPlayer(req.params.playerId);
+  if (!player) {
+    return res.status(404).json({ error: '玩家不存在' });
+  }
+  
+  // 检查并生成最近7天的日报（如果不存在）
+  const today = new Date();
+  for (let i = 6; i >= 0; i--) {
+    const d = new Date(today);
+    d.setDate(d.getDate() - i);
+    const dateStr = d.toISOString().split('T')[0];
+    const existing = reportSystem.getDailyReport(req.params.playerId, dateStr);
+    if (!existing) {
+      reportSystem.generateDailyReportWithDate(req.params.playerId, dateStr);
+    }
+  }
+  
   const summary = reportSystem.generateWeeklySummary(req.params.playerId);
   res.json(summary);
 });

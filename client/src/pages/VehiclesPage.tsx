@@ -31,7 +31,7 @@ const RARITY_MULT: Record<Rarity, number> = {
 };
 
 function VehiclesPage() {
-  const { player, vehicles, routes } = useGameStore();
+  const { player, vehicles, routes, trips } = useGameStore();
   const [buyModalVisible, setBuyModalVisible] = useState(false);
   const [assignModalVisible, setAssignModalVisible] = useState(false);
   const [selectedVehicle, setSelectedVehicle] = useState<Vehicle | null>(null);
@@ -150,7 +150,11 @@ function VehiclesPage() {
           vehicles.map(vehicle => {
             const status = getStatusName(vehicle.status);
             const route = routes.find(r => r.id === vehicle.currentRouteId);
+            const trip = trips.find(t => t.vehicleId === vehicle.id);
             const energyPercent = (vehicle.currentEnergy / vehicle.maxEnergy) * 100;
+            const currentStopName = route && trip ? route.stops[trip.currentStopIndex]?.name : null;
+            const progress = trip ? trip.progress * 100 : 0;
+            const livePassengers = trip ? trip.passengers : vehicle.passengers;
 
             return (
               <Col xs={24} sm={12} lg={8} key={vehicle.id}>
@@ -211,7 +215,7 @@ function VehiclesPage() {
                     <Col span={8}>
                       <div style={{ color: '#71717a', fontSize: 11 }}>载客量</div>
                       <div style={{ color: '#e4e4e7', fontSize: 14, fontWeight: 500 }}>
-                        {vehicle.status === 'running' ? vehicle.passengers : 0}/{vehicle.capacity}
+                        {vehicle.status === 'running' ? livePassengers : 0}/{vehicle.capacity}
                       </div>
                     </Col>
                     <Col span={8}>
@@ -238,6 +242,29 @@ function VehiclesPage() {
                       color: '#60a5fa',
                     }}>
                       <EnvironmentOutlined /> 当前线路: {route.name}
+                      {currentStopName && (
+                        <div style={{ color: '#93c5fd', fontSize: 11, marginTop: 4 }}>
+                          📍 当前站点: {currentStopName}
+                        </div>
+                      )}
+                      {trip && trip.status === 'in_progress' && (
+                        <div style={{ marginTop: 6 }}>
+                          <Progress 
+                            percent={Math.round(progress)} 
+                            showInfo={false} 
+                            size="small" 
+                            strokeColor="#60a5fa"
+                          />
+                          <div style={{ color: '#71717a', fontSize: 10, marginTop: 2, textAlign: 'right' }}>
+                            行程进度 {Math.round(progress)}%
+                          </div>
+                        </div>
+                      )}
+                      {trip && trip.status === 'delayed' && (
+                        <Tag color="red" style={{ marginTop: 4, fontSize: 10 }}>
+                          晚点/延误
+                        </Tag>
+                      )}
                     </div>
                   )}
 

@@ -125,6 +125,9 @@ export const api = {
       method: 'POST',
     }),
   
+  getGuildUpgradeProgress: (guildId: string) =>
+    request<any>(`/guilds/${guildId}/upgrade-progress`),
+  
   getDailyReport: (playerId: string, date?: string) =>
     request<any>(`/reports/${playerId}/daily${date ? `?date=${date}` : ''}`),
   

@@ -43,7 +43,7 @@ const PRESET_STOPS: RouteStop[][] = [
 const { Option } = Select;
 
 function RoutesPage() {
-  const { player, routes, vehicles } = useGameStore();
+  const { player, routes, vehicles, trips, gameState } = useGameStore();
   const [createModalVisible, setCreateModalVisible] = useState(false);
   const [selectedRoute, setSelectedRoute] = useState<Route | null>(null);
   const [form] = Form.useForm();
@@ -126,6 +126,16 @@ function RoutesPage() {
           {routes.map(route => {
             const routeVehicles = vehicles.filter(v => route.vehicleIds.includes(v.id));
             const runningCount = routeVehicles.filter(v => v.status === 'running').length;
+            const routeTrips = trips.filter(t => t.routeId === route.id);
+            const runningTrips = routeTrips.filter(t => t.status === 'in_progress' || t.status === 'delayed');
+            const totalPassengers = routeTrips.reduce((s, t) => s + (t?.passengers || 0), 0);
+
+            // 动态计算当前频率
+            const weatherMult = gameState?.globalMultiplier || 1;
+            const demandFactor = route.popularity / 50;
+            const vehicleCount = routeVehicles.length;
+            let dynamicFreq = route.baseFrequency / (weatherMult * demandFactor * Math.max(1, vehicleCount * 0.5));
+            dynamicFreq = Math.max(2, Math.min(60, Math.round(dynamicFreq)));
 
             return (
               <Col xs={24} lg={12} key={route.id}>
@@ -144,7 +154,13 @@ function RoutesPage() {
                         </Tag>
                       </div>
                       <div style={{ color: '#71717a', fontSize: 12, marginTop: 4 }}>
-                        班次间隔: {route.currentFrequency} 分钟 · 人气: {route.popularity.toFixed(0)}
+                        班次间隔: <span style={{ color: '#60a5fa', fontWeight: 600 }}>{dynamicFreq}</span> 分钟
+                        {gameState && dynamicFreq !== route.currentFrequency && (
+                          <Tag style={{ marginLeft: 6, fontSize: 10, background: 'rgba(96,165,250,0.15)', color: '#60a5fa', border: 'none' }}>
+                            {gameState.timePeriod === 'morning_peak' || gameState.timePeriod === 'evening_peak' ? '⚡ 高峰加密' : gameState.weather !== 'sunny' ? '🌧️ 天气调整' : '动态调整'}
+                          </Tag>
+                        )}
+                        <span style={{ marginLeft: 8 }}>人气: {route.popularity.toFixed(0)}</span>
                       </div>
                     </div>
                     <Tag color={route.status === 'active' ? 'green' : 'default'}>
@@ -155,26 +171,71 @@ function RoutesPage() {
                   <div style={{ marginBottom: 12 }}>
                     <div style={{ color: '#a1a1aa', fontSize: 12, marginBottom: 6 }}>站点路线</div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}>
-                      {route.stops.map((stop, i) => (
+                      {route.stops.map((stop, i) => {
+                        const activeTripHere = runningTrips.find(t => t.currentStopIndex === i);
+                        return (
                         <span key={stop.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                           {i > 0 && <span style={{ color: '#52525b' }}>→</span>}
                           <Tag 
                             style={{ 
-                              background: 'rgba(59, 130, 246, 0.1)', 
-                              borderColor: 'rgba(59, 130, 246, 0.3)',
-                              color: '#60a5fa',
+                              background: activeTripHere ? 'rgba(124, 58, 237, 0.2)' : 'rgba(59, 130, 246, 0.1)', 
+                              borderColor: activeTripHere ? 'rgba(124, 58, 237, 0.4)' : 'rgba(59, 130, 246, 0.3)',
+                              color: activeTripHere ? '#a78bfa' : '#60a5fa',
                               fontSize: 11,
+                              fontWeight: activeTripHere ? 600 : 400,
                             }}
                           >
+                            {activeTripHere && '🚌 '}
                             {stop.name}
                             <span style={{ color: '#71717a', marginLeft: 4, fontSize: 10 }}>
                               人口{stop.populationDensity}
                             </span>
                           </Tag>
                         </span>
-                      ))}
+                        );
+                      })}
                     </div>
                   </div>
+
+                  {runningTrips.length > 0 && (
+                    <div style={{ marginBottom: 12 }}>
+                      <div style={{ color: '#a1a1aa', fontSize: 12, marginBottom: 6 }}>
+                        🚦 运行中班次: {runningTrips.length} 班 · 实时载客: {totalPassengers} 人
+                      </div>
+                      {runningTrips.map(trip => {
+                        const vehicle = vehicles.find(v => v.id === trip.vehicleId);
+                        const stop = route.stops[trip.currentStopIndex];
+                        return (
+                          <div key={trip.id} style={{
+                            padding: '6px 10px',
+                            background: 'rgba(124, 58, 237, 0.08)',
+                            borderRadius: 6,
+                            marginBottom: 4,
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            fontSize: 11,
+                          }}>
+                            <span style={{ color: '#a78bfa' }}>
+                              🚌 {vehicle?.name || '未知'} → {stop?.name || '未知站点'}
+                            </span>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                              <Progress
+                                percent={Math.round(trip.progress * 100)}
+                                showInfo={false}
+                                size="small"
+                                style={{ width: 80 }}
+                                strokeColor="#a78bfa"
+                              />
+                              <span style={{ color: '#71717a' }}>
+                                {trip.passengers}人
+                              </span>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
 
                   <Row gutter={16} style={{ marginBottom: 12 }}>
                     <Col span={8}>

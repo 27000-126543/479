@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Row, Col, Card, Button, Tag, List, Input, InputNumber, message, Divider, Statistic, Progress } from 'antd';
+import { Row, Col, Card, Button, Tag, List, Input, InputNumber, message, Divider, Statistic, Progress, Select } from 'antd';
 import { 
   TeamOutlined, 
   PlusOutlined, 
@@ -13,17 +13,36 @@ import { useGameStore } from '../store';
 import { api } from '../api';
 import { Guild } from '../types';
 
+const { Option } = Select;
+
+const MATERIAL_OPTIONS = [
+  { key: 'wood', name: '木材', icon: '🪵' },
+  { key: 'stone', name: '石材', icon: '🪨' },
+  { key: 'crystal', name: '水晶', icon: '💎' },
+  { key: 'magic_core', name: '魔力核心', icon: '🔮' },
+];
+
 function GuildPage() {
   const { player } = useGameStore();
   const [guilds, setGuilds] = useState<Guild[]>([]);
   const [myGuild, setMyGuild] = useState<Guild | null>(null);
   const [createName, setCreateName] = useState('');
   const [contributeGold, setContributeGold] = useState(0);
-  const [contributeMats, setContributeMats] = useState<Record<string, number>>({});
+  const [contributeMats, setContributeMats] = useState<Record<string, number>>({
+    wood: 0, stone: 0, crystal: 0, magic_core: 0,
+  });
+  const [upgradeProgress, setUpgradeProgress] = useState<any>(null);
+  const [loadingProgress, setLoadingProgress] = useState(false);
 
   useEffect(() => {
     loadGuilds();
   }, [player?.id]);
+
+  useEffect(() => {
+    if (myGuild?.id) {
+      loadUpgradeProgress(myGuild.id);
+    }
+  }, [myGuild?.id]);
 
   const loadGuilds = async () => {
     try {
@@ -40,6 +59,20 @@ function GuildPage() {
       } catch (error) {
         console.error(error);
       }
+    } else {
+      setMyGuild(null);
+    }
+  };
+
+  const loadUpgradeProgress = async (guildId: string) => {
+    setLoadingProgress(true);
+    try {
+      const progress = await api.getGuildUpgradeProgress(guildId);
+      setUpgradeProgress(progress);
+    } catch (error) {
+      console.error(error);
+    } finally {
+      setLoadingProgress(false);
     }
   };
 
@@ -79,6 +112,7 @@ function GuildPage() {
       const result = await api.leaveGuild(player.id);
       message.success(result.message);
       setMyGuild(null);
+      setUpgradeProgress(null);
       loadGuilds();
     } catch (error: any) {
       message.error(error.message || '退出失败');
@@ -88,12 +122,18 @@ function GuildPage() {
   const handleContribute = async () => {
     if (!player) return;
 
+    const totalMats = Object.values(contributeMats).reduce((s, n) => s + n, 0);
+    if (totalMats <= 0 && contributeGold <= 0) {
+      message.error('请至少贡献一种资源');
+      return;
+    }
+
     try {
       const result = await api.contributeGuild(player.id, contributeMats, contributeGold);
       message.success(result.message);
       setContributeGold(0);
-      setContributeMats({});
-      loadGuilds();
+      setContributeMats({ wood: 0, stone: 0, crystal: 0, magic_core: 0 });
+      await Promise.all([loadGuilds(), myGuild && loadUpgradeProgress(myGuild.id)]);
     } catch (error: any) {
       message.error(error.message || '贡献失败');
     }
@@ -105,10 +145,16 @@ function GuildPage() {
     try {
       const result = await api.upgradeHub(myGuild.id);
       message.success(result.message);
-      loadGuilds();
+      await Promise.all([loadGuilds(), loadUpgradeProgress(myGuild.id)]);
     } catch (error: any) {
       message.error(error.message || '升级失败');
     }
+  };
+
+  const canUpgrade = () => {
+    if (!upgradeProgress || upgradeProgress.isMaxLevel) return false;
+    if (upgradeProgress.goldProgress.percent < 100) return false;
+    return Object.values(upgradeProgress.materialProgress || {}).every((m: any) => m.percent >= 100);
   };
 
   return (
@@ -149,6 +195,101 @@ function GuildPage() {
                   退出公会
                 </Button>
               </div>
+
+              {upgradeProgress && !upgradeProgress.isMaxLevel && (
+                <div style={{
+                  padding: '16px 20px',
+                  background: 'rgba(124, 58, 237, 0.08)',
+                  borderRadius: 12,
+                  marginBottom: 20,
+                  border: '1px solid rgba(124, 58, 237, 0.2)',
+                }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+                    <div>
+                      <span style={{ color: '#a78bfa', fontSize: 14, fontWeight: 600 }}>
+                        🔧 升级换乘枢纽: Lv.{upgradeProgress.currentLevel} → Lv.{upgradeProgress.nextLevel}
+                      </span>
+                    </div>
+                    <span style={{ color: '#a78bfa', fontSize: 12 }}>
+                      整体进度: {upgradeProgress.overallPercent}%
+                    </span>
+                  </div>
+                  <Progress 
+                    percent={upgradeProgress.overallPercent} 
+                    showInfo={false}
+                    strokeColor={{ from: '#7c3aed', to: '#ec4899' }}
+                    style={{ marginBottom: 14 }}
+                  />
+                  
+                  <Row gutter={[12, 12]}>
+                    {Object.entries(upgradeProgress.materialProgress || {}).map(([key, mat]: [string, any]) => (
+                      <Col xs={12} sm={6} key={key}>
+                        <div style={{ marginBottom: 4 }}>
+                          <span style={{ color: '#e4e4e7', fontSize: 12 }}>
+                            {mat.icon} {mat.name}
+                          </span>
+                          <span style={{ color: mat.percent >= 100 ? '#34d399' : '#fbbf24', fontSize: 11, float: 'right' }}>
+                            {mat.current} / {mat.required}
+                          </span>
+                        </div>
+                        <Progress 
+                          percent={mat.percent} 
+                          size="small"
+                          showInfo={false}
+                          strokeColor={mat.percent >= 100 ? '#34d399' : '#fbbf24'}
+                        />
+                      </Col>
+                    ))}
+                    <Col xs={12} sm={6}>
+                      <div style={{ marginBottom: 4 }}>
+                        <span style={{ color: '#e4e4e7', fontSize: 12 }}>
+                          💰 公会金币
+                        </span>
+                        <span style={{ 
+                          color: upgradeProgress.goldProgress.percent >= 100 ? '#34d399' : '#fbbf24', 
+                          fontSize: 11, 
+                          float: 'right' 
+                        }}>
+                          {upgradeProgress.goldProgress.current.toLocaleString()} / {upgradeProgress.goldProgress.required.toLocaleString()}
+                        </span>
+                      </div>
+                      <Progress 
+                        percent={upgradeProgress.goldProgress.percent} 
+                        size="small"
+                        showInfo={false}
+                        strokeColor={upgradeProgress.goldProgress.percent >= 100 ? '#34d399' : '#fbbf24'}
+                      />
+                    </Col>
+                  </Row>
+
+                  {upgradeProgress.nextCost?.buffs && (
+                    <div style={{ marginTop: 14, paddingTop: 14, borderTop: '1px solid rgba(124, 58, 237, 0.15)' }}>
+                      <span style={{ color: '#71717a', fontSize: 11 }}>升级后增益：</span>
+                      <span style={{ color: '#34d399', fontSize: 11, marginLeft: 8 }}>
+                        ⚡调度 +{upgradeProgress.nextCost.buffs.dispatchEfficiency}%　
+                        🔋能量 +{upgradeProgress.nextCost.buffs.energyBonus}%　
+                        💰收入 +{upgradeProgress.nextCost.buffs.revenueBonus}%
+                      </span>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {upgradeProgress?.isMaxLevel && (
+                <div style={{
+                  padding: '16px 20px',
+                  background: 'rgba(52, 211, 153, 0.08)',
+                  borderRadius: 12,
+                  marginBottom: 20,
+                  border: '1px solid rgba(52, 211, 153, 0.2)',
+                  textAlign: 'center',
+                }}>
+                  <span style={{ fontSize: 20, marginRight: 8 }}>🏆</span>
+                  <span style={{ color: '#34d399', fontSize: 15, fontWeight: 600 }}>
+                    换乘枢纽已达最高等级 Lv.{upgradeProgress.currentLevel}！
+                  </span>
+                </div>
+              )}
 
               <Row gutter={16} style={{ marginBottom: 20 }}>
                 <Col span={8}>
@@ -232,56 +373,128 @@ function GuildPage() {
 
               <h4 style={{ color: '#e4e4e7', marginBottom: 12 }}>材料储备</h4>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 20 }}>
-                {Object.entries(myGuild.materials).map(([key, value]) => (
-                  <Tag key={key} style={{ 
-                    background: 'rgba(59, 130, 246, 0.1)', 
-                    borderColor: 'rgba(59, 130, 246, 0.3)',
-                    color: '#60a5fa',
-                  }}>
-                    {key === 'wood' ? '🪵 木材' : key === 'stone' ? '🪨 石材' : key === 'crystal' ? '💎 水晶' : '🔮 魔力核心'}: {value}
-                  </Tag>
-                ))}
-                {Object.keys(myGuild.materials).length === 0 && (
-                  <span style={{ color: '#71717a', fontSize: 12 }}>暂无材料</span>
-                )}
+                {MATERIAL_OPTIONS.map(m => {
+                  const value = myGuild.materials[m.key] || 0;
+                  const required = upgradeProgress?.materialProgress?.[m.key];
+                  return (
+                    <Tag key={m.key} style={{ 
+                      background: required && value >= required ? 'rgba(52, 211, 153, 0.1)' : 'rgba(59, 130, 246, 0.1)', 
+                      borderColor: required && value >= required ? 'rgba(52, 211, 153, 0.3)' : 'rgba(59, 130, 246, 0.3)',
+                      color: required && value >= required ? '#34d399' : '#60a5fa',
+                      padding: '4px 10px',
+                    }}>
+                      {m.icon} {m.name}: {value.toLocaleString()}
+                      {required && (
+                        <span style={{ color: '#71717a', marginLeft: 4 }}>
+                          / {required.required.toLocaleString()}
+                        </span>
+                      )}
+                    </Tag>
+                  );
+                })}
               </div>
 
               <Divider style={{ borderColor: 'rgba(255,255,255,0.06)' }} />
 
               <Row gutter={16}>
-                <Col span={12}>
+                <Col xs={24} sm={12}>
                   <Card size="small" style={{ background: 'rgba(255,255,255,0.03)', border: 'none' }}>
-                    <h5 style={{ color: '#e4e4e7', marginBottom: 12 }}>贡献资源</h5>
-                    <div style={{ marginBottom: 8 }}>
+                    <h5 style={{ color: '#e4e4e7', marginBottom: 14 }}>📦 贡献资源</h5>
+                    <div style={{ marginBottom: 10 }}>
+                      <div style={{ color: '#a1a1aa', fontSize: 12, marginBottom: 4 }}>选择材料</div>
+                      <Row gutter={[8, 8]} style={{ marginBottom: 10 }}>
+                        {MATERIAL_OPTIONS.map(m => (
+                          <Col xs={12} key={m.key}>
+                            <div style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              background: 'rgba(255,255,255,0.04)',
+                              borderRadius: 6,
+                              padding: '6px 8px',
+                              border: '1px solid rgba(255,255,255,0.08)',
+                            }}>
+                              <span style={{ marginRight: 6 }}>{m.icon}</span>
+                              <span style={{ color: '#a1a1aa', fontSize: 11, flex: 1 }}>{m.name}</span>
+                              <InputNumber
+                                size="small"
+                                min={0}
+                                max={9999}
+                                value={contributeMats[m.key]}
+                                onChange={v => setContributeMats({
+                                  ...contributeMats,
+                                  [m.key]: Math.max(0, v || 0),
+                                })}
+                                style={{ width: 70 }}
+                              />
+                            </div>
+                          </Col>
+                        ))}
+                      </Row>
+                    </div>
+                    <div style={{ marginBottom: 10 }}>
                       <div style={{ color: '#a1a1aa', fontSize: 12, marginBottom: 4 }}>贡献金币</div>
                       <InputNumber
                         min={0}
                         value={contributeGold}
-                        onChange={v => setContributeGold(v || 0)}
+                        onChange={v => setContributeGold(Math.max(0, v || 0))}
                         style={{ width: '100%' }}
-                        addonAfter="金币"
+                        addonAfter="💰金币"
                       />
                     </div>
-                    <Button type="primary" block onClick={handleContribute} style={{ marginTop: 8 }}>
+                    <Button type="primary" block onClick={handleContribute}>
                       确认贡献
                     </Button>
                   </Card>
                 </Col>
-                <Col span={12}>
+                <Col xs={24} sm={12}>
                   <Card size="small" style={{ background: 'rgba(255,255,255,0.03)', border: 'none' }}>
-                    <h5 style={{ color: '#e4e4e7', marginBottom: 12 }}>升级换乘枢纽</h5>
-                    <p style={{ color: '#71717a', fontSize: 12, marginBottom: 8 }}>
-                      当前等级: {myGuild.hubLevel}/4，升级需要消耗材料和金币
-                    </p>
-                    <Button 
-                      type="primary" 
-                      block 
-                      icon={<BuildOutlined />}
-                      onClick={handleUpgradeHub}
-                      disabled={myGuild.hubLevel >= 4}
-                    >
-                      {myGuild.hubLevel >= 4 ? '已达最高等级' : '升级枢纽'}
-                    </Button>
+                    <h5 style={{ color: '#e4e4e7', marginBottom: 14 }}>⚡ 升级换乘枢纽</h5>
+                    {upgradeProgress && !upgradeProgress.isMaxLevel ? (
+                      <>
+                        <div style={{
+                          padding: '10px 12px',
+                          background: canUpgrade() ? 'rgba(52, 211, 153, 0.08)' : 'rgba(251, 191, 36, 0.08)',
+                          borderRadius: 8,
+                          marginBottom: 12,
+                          fontSize: 12,
+                        }}>
+                          <div style={{ color: canUpgrade() ? '#34d399' : '#fbbf24', marginBottom: 4, fontWeight: 600 }}>
+                            升级到 Lv.{upgradeProgress.nextLevel}
+                          </div>
+                          <div style={{ color: '#a1a1aa', lineHeight: 1.7 }}>
+                            需要材料：{Object.entries(upgradeProgress.materialProgress).map(([k, m]: [string, any]) => 
+                              `${m.icon}${m.current}/${m.required}`
+                            ).join('　')}
+                          </div>
+                          <div style={{ color: '#a1a1aa', lineHeight: 1.7 }}>
+                            需要金币：💰 {upgradeProgress.goldProgress.current.toLocaleString()}/{upgradeProgress.goldProgress.required.toLocaleString()}
+                          </div>
+                        </div>
+                        <Button 
+                          type="primary" 
+                          block 
+                          icon={<BuildOutlined />}
+                          onClick={handleUpgradeHub}
+                          disabled={!canUpgrade()}
+                          style={{
+                            background: canUpgrade() ? 'linear-gradient(135deg, #7c3aed, #ec4899)' : undefined,
+                            borderColor: canUpgrade() ? 'transparent' : undefined,
+                          }}
+                        >
+                          {canUpgrade() ? '🎉 确认升级' : upgradeProgress.overallPercent + '% 资源不足'}
+                        </Button>
+                      </>
+                    ) : (
+                      <div style={{ textAlign: 'center', padding: '20px 0' }}>
+                        <div style={{ fontSize: 32, marginBottom: 8 }}>🏆</div>
+                        <div style={{ color: '#34d399', fontWeight: 600 }}>
+                          已达最高等级 Lv.4
+                        </div>
+                        <div style={{ color: '#71717a', fontSize: 12, marginTop: 4 }}>
+                          换乘枢纽已全部解锁！
+                        </div>
+                      </div>
+                    )}
                   </Card>
                 </Col>
               </Row>
@@ -297,7 +510,7 @@ function GuildPage() {
                     color: '#a78bfa',
                   }}>
                     {index === 0 && <CrownOutlined style={{ marginRight: 4, color: '#fbbf24' }} />}
-                    玩家 {memberId.slice(0, 6)}...
+                    玩家 {memberId.slice(0, 8)}...
                   </Tag>
                 ))}
               </div>
@@ -309,6 +522,7 @@ function GuildPage() {
               <List
                 size="small"
                 dataSource={guilds.filter(g => g.id !== myGuild.id)}
+                locale={{ emptyText: '暂无其他公会' }}
                 renderItem={guild => (
                   <List.Item style={{ borderBottom: '1px solid rgba(255,255,255,0.05)' }}>
                     <List.Item.Meta
@@ -316,10 +530,13 @@ function GuildPage() {
                       title={<span style={{ color: '#e4e4e7', fontSize: 13 }}>{guild.name}</span>}
                       description={
                         <span style={{ color: '#71717a', fontSize: 11 }}>
-                          {guild.members.length} 成员 · 等级 {guild.level} · 贡献 {guild.totalContribution}
+                          {guild.members.length} 成员 · Lv.{guild.level} · 枢纽Lv.{guild.hubLevel}
                         </span>
                       }
                     />
+                    <Button type="primary" size="small" onClick={() => handleJoinGuild(guild.id)}>
+                      加入
+                    </Button>
                   </List.Item>
                 )}
               />
@@ -372,7 +589,7 @@ function GuildPage() {
                         title={<span style={{ color: '#e4e4e7' }}>{guild.name}</span>}
                         description={
                           <span style={{ color: '#71717a', fontSize: 12 }}>
-                            {guild.members.length} 成员 · 等级 {guild.level}
+                            {guild.members.length} 成员 · Lv.{guild.level} · 贡献 {guild.totalContribution}
                           </span>
                         }
                       />

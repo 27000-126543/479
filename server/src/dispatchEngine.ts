@@ -3,15 +3,22 @@ import { getDb } from './database';
 import { gameStateManager } from './gameState';
 import { playerManager } from './playerManager';
 import { ActiveTrip, Vehicle, Route, RouteStop } from './types';
+import { broadcastTripsUpdate, broadcastVehiclesUpdate, broadcastRoutesUpdate } from './websocket';
 
 export class DispatchEngine {
   private trips: Map<string, ActiveTrip> = new Map();
   private updateInterval: NodeJS.Timeout | null = null;
+  private broadcastInterval: NodeJS.Timeout | null = null;
+  private playerBroadcastQueue: Set<string> = new Set();
 
   start(intervalMs: number = 1000) {
     if (!this.updateInterval) {
       this.updateInterval = setInterval(() => this.updateTrips(), intervalMs);
     }
+    if (!this.broadcastInterval) {
+      this.broadcastInterval = setInterval(() => this.flushBroadcasts(), 2000);
+    }
+    gameStateManager.subscribe(() => this.recalculateAllFrequencies());
   }
 
   stop() {
@@ -19,6 +26,26 @@ export class DispatchEngine {
       clearInterval(this.updateInterval);
       this.updateInterval = null;
     }
+    if (this.broadcastInterval) {
+      clearInterval(this.broadcastInterval);
+      this.broadcastInterval = null;
+    }
+  }
+
+  private flushBroadcasts() {
+    const playerIds = Array.from(this.playerBroadcastQueue);
+    this.playerBroadcastQueue.clear();
+    for (const playerId of playerIds) {
+      try {
+        broadcastTripsUpdate(playerId);
+        broadcastVehiclesUpdate(playerId);
+        broadcastRoutesUpdate(playerId);
+      } catch (e) {}
+    }
+  }
+
+  private queueBroadcast(playerId: string) {
+    this.playerBroadcastQueue.add(playerId);
   }
 
   getActiveTrips(playerId?: string): ActiveTrip[] {
@@ -57,6 +84,7 @@ export class DispatchEngine {
 
       if (trip.currentStopIndex >= route.stops.length) {
         this.completeTrip(trip, vehicle, route);
+        return;
       } else {
         this.arriveAtStop(trip, vehicle, route, state);
       }
@@ -69,7 +97,9 @@ export class DispatchEngine {
     `).run(trip.progress, trip.currentStopIndex, trip.passengers, trip.status, trip.id);
 
     db.prepare('UPDATE vehicles SET current_stop_index = ?, passengers = ? WHERE id = ?')
-      .run(trip.currentStopIndex, trip.passengers, trip.id);
+      .run(trip.currentStopIndex, trip.passengers, trip.vehicleId);
+
+    this.queueBroadcast(trip.playerId);
   }
 
   private arriveAtStop(trip: ActiveTrip, vehicle: Vehicle, route: Route, state: any) {
@@ -107,6 +137,8 @@ export class DispatchEngine {
         trip.status = 'in_progress';
       }, 5000);
     }
+
+    this.queueBroadcast(trip.playerId);
   }
 
   private completeTrip(trip: ActiveTrip, vehicle: Vehicle, route: Route) {
@@ -128,10 +160,16 @@ export class DispatchEngine {
     db.prepare('DELETE FROM active_trips WHERE id = ?').run(trip.id);
     this.trips.delete(trip.id);
 
+    this.queueBroadcast(trip.playerId);
+
     if (vehicle.currentEnergy > vehicle.maxEnergy * 0.2) {
       setTimeout(() => {
-        if (playerManager.getVehicle(vehicle.id)?.status === 'running') {
-          this.startTrip(vehicle.id, route.id);
+        const currentVehicle = playerManager.getVehicle(vehicle.id);
+        if (currentVehicle?.status === 'running') {
+          const newTrip = this.startTrip(vehicle.id, route.id);
+          if (newTrip) {
+            this.queueBroadcast(trip.playerId);
+          }
         }
       }, 2000);
     } else {
@@ -179,6 +217,8 @@ export class DispatchEngine {
 
     this.trips.set(id, trip);
 
+    this.queueBroadcast(vehicle.playerId);
+
     return trip;
   }
 
@@ -202,6 +242,29 @@ export class DispatchEngine {
     optimalFreq = Math.max(2, Math.min(60, Math.round(optimalFreq)));
 
     return optimalFreq;
+  }
+
+  recalculateAllFrequencies() {
+    const db = getDb();
+    const state = gameStateManager.getState();
+    const rows = db.prepare('SELECT id, player_id FROM routes').all() as any[];
+
+    const updatedPlayers: Set<string> = new Set();
+
+    for (const row of rows) {
+      const route = playerManager.getRoute(row.id);
+      if (!route) continue;
+
+      const newFreq = this.calculateOptimalFrequency(route, state.globalMultiplier);
+      if (newFreq !== route.currentFrequency) {
+        db.prepare('UPDATE routes SET current_frequency = ? WHERE id = ?').run(newFreq, route.id);
+        updatedPlayers.add(row.player_id);
+      }
+    }
+
+    for (const playerId of updatedPlayers) {
+      this.queueBroadcast(playerId);
+    }
   }
 
   getHeatmapData(routeId: string): number[] {

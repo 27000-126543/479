@@ -15,7 +15,7 @@ import { MarketListing, Rarity } from '../types';
 const { Option } = Select;
 
 function MarketPage() {
-  const { player } = useGameStore();
+  const { player, refreshPlayerData } = useGameStore();
   const [listings, setListings] = useState<MarketListing[]>([]);
   const [filterType, setFilterType] = useState<string>('');
   const [sellModalVisible, setSellModalVisible] = useState(false);
@@ -45,7 +45,11 @@ function MarketPage() {
     try {
       const result = await api.buyListing(listingId, player.id);
       message.success(result.message);
-      loadListings();
+      // 立即刷新玩家数据（金币等）和列表
+      await Promise.all([
+        refreshPlayerData(player.id),
+        loadListings(),
+      ]);
     } catch (error: any) {
       message.error(error.message || '购买失败');
     }

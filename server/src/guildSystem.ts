@@ -10,6 +10,20 @@ const HUB_UPGRADE_COSTS = [
   { materials: { wood: 2000, stone: 1200, crystal: 600, magic_core: 50 }, gold: 100000, buffs: { dispatchEfficiency: 30, energyBonus: 30, revenueBonus: 18 } },
 ];
 
+const MATERIAL_NAMES: Record<string, string> = {
+  wood: '木材',
+  stone: '石材',
+  crystal: '水晶',
+  magic_core: '魔力核心'
+};
+
+const MATERIAL_ICONS: Record<string, string> = {
+  wood: '🪵',
+  stone: '🪨',
+  crystal: '💎',
+  magic_core: '🔮'
+};
+
 export class GuildSystem {
   createGuild(leaderId: string, name: string): { success: boolean; guild?: Guild; message: string } {
     const db = getDb();
@@ -164,6 +178,66 @@ export class GuildSystem {
     `).run(JSON.stringify(newMaterials), cost.gold, JSON.stringify(newBuffs), guildId);
 
     return { success: true, message: `换乘枢纽升级成功！当前等级 ${guild.hubLevel + 1}` };
+  }
+
+  getHubUpgradeProgress(guildId: string) {
+    const guild = this.getGuild(guildId);
+    if (!guild) return null;
+
+    const nextLevel = guild.hubLevel;
+    if (nextLevel >= HUB_UPGRADE_COSTS.length) {
+      return {
+        currentLevel: guild.hubLevel,
+        maxLevel: HUB_UPGRADE_COSTS.length,
+        isMaxLevel: true,
+        nextCost: null,
+        progress: null,
+      };
+    }
+
+    const cost = HUB_UPGRADE_COSTS[nextLevel];
+    const materialProgress: Record<string, { current: number; required: number; icon: string; name: string; percent: number }> = {};
+    let totalProgress = 0;
+    let totalItems = 0;
+
+    for (const [material, required] of Object.entries(cost.materials)) {
+      const current = guild.materials[material] || 0;
+      const percent = Math.min(100, Math.round((current / required) * 100));
+      materialProgress[material] = {
+        current,
+        required,
+        icon: MATERIAL_ICONS[material] || '📦',
+        name: MATERIAL_NAMES[material] || material,
+        percent,
+      };
+      totalProgress += percent;
+      totalItems++;
+    }
+
+    const goldPercent = Math.min(100, Math.round((guild.gold / cost.gold) * 100));
+    totalProgress += goldPercent;
+    totalItems++;
+
+    const overallPercent = Math.round(totalProgress / totalItems);
+
+    return {
+      currentLevel: guild.hubLevel,
+      maxLevel: HUB_UPGRADE_COSTS.length,
+      isMaxLevel: false,
+      nextLevel: guild.hubLevel + 1,
+      overallPercent,
+      nextCost: {
+        materials: cost.materials,
+        gold: cost.gold,
+        buffs: cost.buffs,
+      },
+      goldProgress: {
+        current: guild.gold,
+        required: cost.gold,
+        percent: goldPercent,
+      },
+      materialProgress,
+    };
   }
 
   listAllGuilds(): Guild[] {

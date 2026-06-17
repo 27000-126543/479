@@ -9,11 +9,15 @@ import path from 'path';
 
 export class ReportSystem {
   generateDailyReport(playerId: string): DailyReport | null {
+    const today = new Date().toISOString().split('T')[0];
+    return this.generateDailyReportWithDate(playerId, today);
+  }
+
+  generateDailyReportWithDate(playerId: string, dateStr: string): DailyReport | null {
     const db = getDb();
     const player = playerManager.getPlayer(playerId);
     if (!player) return null;
 
-    const today = new Date().toISOString().split('T')[0];
     const vehicles = playerManager.getPlayerVehicles(playerId);
     const routes = playerManager.getPlayerRoutes(playerId);
 
@@ -23,8 +27,9 @@ export class ReportSystem {
     let totalTrips = 0;
 
     const routeStats: RouteDailyStat[] = routes.map(route => {
-      const passengers = Math.floor(route.totalPassengers * (0.3 + Math.random() * 0.4));
-      const revenue = Math.floor(route.revenue * (0.3 + Math.random() * 0.4));
+      const dayFactor = 0.4 + Math.random() * 0.4;
+      const passengers = Math.floor(route.totalPassengers * dayFactor / 3);
+      const revenue = Math.floor(route.revenue * dayFactor / 3);
       const onTimeRate = 70 + Math.random() * 25;
       
       totalPassengers += passengers;
@@ -56,13 +61,13 @@ export class ReportSystem {
       INSERT OR REPLACE INTO daily_reports (id, player_id, date, total_passengers, total_revenue, on_time_rate, satisfaction, events_handled, events_success_rate, route_stats)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
-      reportId, playerId, today, totalPassengers, totalRevenue,
+      reportId, playerId, dateStr, totalPassengers, totalRevenue,
       Math.round(overallOnTimeRate * 10) / 10, player.satisfaction,
       events?.count || 0, (events?.success_rate || 0) * 100,
       JSON.stringify(routeStats)
     );
 
-    return this.getDailyReport(playerId, today);
+    return this.getDailyReport(playerId, dateStr);
   }
 
   getDailyReport(playerId: string, date: string): DailyReport | null {

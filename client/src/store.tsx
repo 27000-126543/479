@@ -16,6 +16,7 @@ export interface GameStoreContextType {
   registerNewPlayer: (name: string, companyName: string) => Promise<Player>;
   setPlayer: (player: Player | null) => void;
   logout: () => void;
+  refreshPlayerData: (playerId: string) => Promise<void>;
 }
 
 const GameStoreContext = createContext<GameStoreContextType | null>(null);
@@ -71,6 +72,28 @@ export function GameStoreProvider({ children }: { children: ReactNode }) {
       message.info(data.message);
     }
   }, []));
+
+  const refreshPlayerData = useCallback(async (playerId: string) => {
+    try {
+      const [playerData, vehiclesData, routesData, eventsData, tripsData] = await Promise.all([
+        api.getPlayer(playerId),
+        api.getPlayerVehicles(playerId),
+        api.getPlayerRoutes(playerId),
+        api.getEvents(playerId),
+        api.getActiveTrips(playerId),
+      ]);
+      
+      if (playerData) {
+        setPlayer(playerData);
+        setVehicles(vehiclesData);
+        setRoutes(routesData);
+        setEvents(eventsData);
+        setTrips(tripsData);
+      }
+    } catch (e) {
+      console.error('Refresh player data failed', e);
+    }
+  }, []);
 
   const initPlayer = useCallback(async (playerId: string) => {
     try {
@@ -157,6 +180,7 @@ export function GameStoreProvider({ children }: { children: ReactNode }) {
     registerNewPlayer,
     setPlayer,
     logout,
+    refreshPlayerData,
   };
 
   return (
