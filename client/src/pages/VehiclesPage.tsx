@@ -1,0 +1,376 @@
+import { useState } from 'react';
+import { Row, Col, Card, Button, Modal, Form, Select, Progress, Tag, Divider, message, List, Avatar } from 'antd';
+import { 
+  PlusOutlined, 
+  ThunderboltOutlined, 
+  CarOutlined,
+  RocketOutlined,
+  SwapOutlined,
+  EnvironmentOutlined,
+  CheckCircleOutlined,
+  ToolOutlined,
+} from '@ant-design/icons';
+import { useGameStore } from '../store';
+import { api } from '../api';
+import { VehicleType, Rarity, Vehicle } from '../types';
+
+const { Option } = Select;
+
+const VEHICLE_PRICES: Record<VehicleType, number> = {
+  magic_bus: 5000,
+  floating_tram: 8000,
+  portal: 20000,
+};
+
+const RARITY_MULT: Record<Rarity, number> = {
+  common: 1,
+  uncommon: 1.2,
+  rare: 1.5,
+  epic: 2,
+  legendary: 3,
+};
+
+function VehiclesPage() {
+  const { player, vehicles, routes } = useGameStore();
+  const [buyModalVisible, setBuyModalVisible] = useState(false);
+  const [assignModalVisible, setAssignModalVisible] = useState(false);
+  const [selectedVehicle, setSelectedVehicle] = useState<Vehicle | null>(null);
+  const [form] = Form.useForm();
+
+  const handleBuyVehicle = async (values: any) => {
+    if (!player) return;
+    
+    try {
+      await api.buyVehicle(player.id, values.type, values.rarity);
+      message.success('购买成功！');
+      setBuyModalVisible(false);
+      form.resetFields();
+    } catch (error: any) {
+      message.error(error.message || '购买失败');
+    }
+  };
+
+  const handleAssignVehicle = async (routeId: string) => {
+    if (!player || !selectedVehicle) return;
+    
+    try {
+      await api.assignVehicle(player.id, selectedVehicle.id, routeId);
+      message.success('车辆已分配到线路！');
+      setAssignModalVisible(false);
+      setSelectedVehicle(null);
+    } catch (error: any) {
+      message.error(error.message || '分配失败');
+    }
+  };
+
+  const handleRemoveVehicle = async (vehicleId: string) => {
+    if (!player) return;
+    
+    try {
+      await api.removeVehicle(player.id, vehicleId);
+      message.success('车辆已从线路移除');
+    } catch (error: any) {
+      message.error(error.message || '移除失败');
+    }
+  };
+
+  const handleChargeVehicle = async (vehicleId: string) => {
+    if (!player) return;
+    
+    try {
+      await api.chargeVehicle(player.id, vehicleId, 50);
+      message.success('充能成功！');
+    } catch (error: any) {
+      message.error(error.message || '充能失败');
+    }
+  };
+
+  const getVehicleIcon = (type: VehicleType) => {
+    switch (type) {
+      case 'magic_bus': return '🚌';
+      case 'floating_tram': return '🚋';
+      case 'portal': return '🌀';
+      default: return '🚗';
+    }
+  };
+
+  const getVehicleTypeName = (type: VehicleType) => {
+    switch (type) {
+      case 'magic_bus': return '魔法巴士';
+      case 'floating_tram': return '悬浮电车';
+      case 'portal': return '传送门';
+      default: return '未知';
+    }
+  };
+
+  const getRarityName = (rarity: Rarity) => {
+    switch (rarity) {
+      case 'common': return '普通';
+      case 'uncommon': return '优秀';
+      case 'rare': return '稀有';
+      case 'epic': return '史诗';
+      case 'legendary': return '传说';
+    }
+  };
+
+  const getStatusName = (status: string) => {
+    switch (status) {
+      case 'running': return { text: '运行中', color: 'green' };
+      case 'idle': return { text: '空闲', color: 'gold' };
+      case 'broken': return { text: '故障', color: 'red' };
+      case 'maintenance': return { text: '维护中', color: 'default' };
+      default: return { text: '未知', color: 'default' };
+    }
+  };
+
+  return (
+    <div>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24 }}>
+        <div>
+          <h2 style={{ color: '#fff', marginBottom: 4 }}>车辆管理</h2>
+          <p style={{ color: '#71717a', margin: 0 }}>
+            管理你的魔法车队，购买和调度各种交通工具
+          </p>
+        </div>
+        <Button type="primary" icon={<PlusOutlined />} onClick={() => setBuyModalVisible(true)}>
+          购买车辆
+        </Button>
+      </div>
+
+      <Row gutter={[16, 16]}>
+        {vehicles.length === 0 ? (
+          <Col span={24}>
+            <Card className="glass-card" bordered={false} style={{ textAlign: 'center', padding: '48px 0' }}>
+              <div style={{ fontSize: 48, marginBottom: 16 }}>🚍</div>
+              <h3 style={{ color: '#e4e4e7' }}>暂无车辆</h3>
+              <p style={{ color: '#71717a' }}>点击上方按钮购买你的第一辆魔法交通工具！</p>
+            </Card>
+          </Col>
+        ) : (
+          vehicles.map(vehicle => {
+            const status = getStatusName(vehicle.status);
+            const route = routes.find(r => r.id === vehicle.currentRouteId);
+            const energyPercent = (vehicle.currentEnergy / vehicle.maxEnergy) * 100;
+
+            return (
+              <Col xs={24} sm={12} lg={8} key={vehicle.id}>
+                <Card 
+                  className="glass-card" 
+                  bordered={false}
+                  size="small"
+                >
+                  <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12, marginBottom: 12 }}>
+                    <div style={{ 
+                      width: 48, 
+                      height: 48, 
+                      borderRadius: 12, 
+                      background: `linear-gradient(135deg, ${
+                        vehicle.type === 'magic_bus' ? '#f59e0b' : 
+                        vehicle.type === 'floating_tram' ? '#3b82f6' : '#8b5cf6'
+                      }, ${
+                        vehicle.type === 'magic_bus' ? '#d97706' : 
+                        vehicle.type === 'floating_tram' ? '#2563eb' : '#7c3aed'
+                      })`,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      fontSize: 24,
+                    }}>
+                      {getVehicleIcon(vehicle.type)}
+                    </div>
+                    <div style={{ flex: 1 }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <span style={{ color: '#fff', fontWeight: 500 }}>{vehicle.name}</span>
+                        <Tag color={status.color as any}>{status.text}</Tag>
+                      </div>
+                      <div style={{ color: '#71717a', fontSize: 12, marginTop: 2 }}>
+                        {getVehicleTypeName(vehicle.type)} · 
+                        <span className={`rarity-${vehicle.rarity}`} style={{ marginLeft: 4 }}>
+                          {getRarityName(vehicle.rarity)}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div style={{ marginBottom: 12 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
+                      <span style={{ color: '#a1a1aa', fontSize: 12 }}>能量</span>
+                      <span style={{ color: energyPercent > 30 ? '#34d399' : '#f87171', fontSize: 12 }}>
+                        {vehicle.currentEnergy}/{vehicle.maxEnergy}
+                      </span>
+                    </div>
+                    <Progress 
+                      percent={energyPercent} 
+                      showInfo={false} 
+                      size="small"
+                      strokeColor={energyPercent > 30 ? '#34d399' : '#f87171'}
+                    />
+                  </div>
+
+                  <Row gutter={8} style={{ marginBottom: 12 }}>
+                    <Col span={8}>
+                      <div style={{ color: '#71717a', fontSize: 11 }}>载客量</div>
+                      <div style={{ color: '#e4e4e7', fontSize: 14, fontWeight: 500 }}>
+                        {vehicle.status === 'running' ? vehicle.passengers : 0}/{vehicle.capacity}
+                      </div>
+                    </Col>
+                    <Col span={8}>
+                      <div style={{ color: '#71717a', fontSize: 11 }}>准点率</div>
+                      <div style={{ color: '#34d399', fontSize: 14, fontWeight: 500 }}>
+                        {vehicle.onTimeRate.toFixed(1)}%
+                      </div>
+                    </Col>
+                    <Col span={8}>
+                      <div style={{ color: '#71717a', fontSize: 11 }}>总行程</div>
+                      <div style={{ color: '#60a5fa', fontSize: 14, fontWeight: 500 }}>
+                        {vehicle.totalTrips}
+                      </div>
+                    </Col>
+                  </Row>
+
+                  {route && (
+                    <div style={{ 
+                      padding: '8px 12px', 
+                      background: 'rgba(59, 130, 246, 0.1)', 
+                      borderRadius: 6,
+                      marginBottom: 12,
+                      fontSize: 12,
+                      color: '#60a5fa',
+                    }}>
+                      <EnvironmentOutlined /> 当前线路: {route.name}
+                    </div>
+                  )}
+
+                  <Divider style={{ margin: '12px 0' }} />
+
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    {vehicle.status === 'idle' ? (
+                      <Button 
+                        size="small" 
+                        type="primary" 
+                        icon={<SwapOutlined />}
+                        block
+                        onClick={() => {
+                          setSelectedVehicle(vehicle);
+                          setAssignModalVisible(true);
+                        }}
+                      >
+                        分配线路
+                      </Button>
+                    ) : (
+                      <Button 
+                        size="small" 
+                        danger
+                        icon={<ToolOutlined />}
+                        block
+                        onClick={() => handleRemoveVehicle(vehicle.id)}
+                      >
+                        撤回车辆
+                      </Button>
+                    )}
+                    <Button 
+                      size="small" 
+                      icon={<ThunderboltOutlined />}
+                      onClick={() => handleChargeVehicle(vehicle.id)}
+                      disabled={vehicle.currentEnergy >= vehicle.maxEnergy}
+                    >
+                      充能
+                    </Button>
+                  </div>
+                </Card>
+              </Col>
+            );
+          })
+        )}
+      </Row>
+
+      <Modal
+        title="购买交通工具"
+        open={buyModalVisible}
+        onCancel={() => setBuyModalVisible(false)}
+        footer={null}
+      >
+        <Form form={form} layout="vertical" onFinish={handleBuyVehicle}>
+          <Form.Item
+            label="车辆类型"
+            name="type"
+            rules={[{ required: true, message: '请选择车辆类型' }]}
+            initialValue="magic_bus"
+          >
+            <Select>
+              <Option value="magic_bus">🚌 魔法巴士 - 5,000 金币</Option>
+              <Option value="floating_tram">🚋 悬浮电车 - 8,000 金币</Option>
+              <Option value="portal">🌀 传送门 - 20,000 金币</Option>
+            </Select>
+          </Form.Item>
+
+          <Form.Item
+            label="品质等级"
+            name="rarity"
+            rules={[{ required: true, message: '请选择品质' }]}
+            initialValue="common"
+          >
+            <Select>
+              <Option value="common">普通 (x1.0 倍率)</Option>
+              <Option value="uncommon">优秀 (x1.2 倍率)</Option>
+              <Option value="rare">稀有 (x1.5 倍率)</Option>
+              <Option value="epic">史诗 (x2.0 倍率)</Option>
+              <Option value="legendary">传说 (x3.0 倍率)</Option>
+            </Select>
+          </Form.Item>
+
+          <Form.Item>
+            <Button type="primary" htmlType="submit" block>
+              确认购买
+            </Button>
+          </Form.Item>
+        </Form>
+      </Modal>
+
+      <Modal
+        title="分配线路"
+        open={assignModalVisible}
+        onCancel={() => {
+          setAssignModalVisible(false);
+          setSelectedVehicle(null);
+        }}
+        footer={null}
+      >
+        <p style={{ color: '#71717a', marginBottom: 16 }}>
+          选择要分配 <strong>{selectedVehicle?.name}</strong> 的线路：
+        </p>
+        {routes.length === 0 ? (
+          <div style={{ textAlign: 'center', padding: '24px 0', color: '#71717a' }}>
+            暂无可用线路，请先创建线路
+          </div>
+        ) : (
+          <List
+            dataSource={routes}
+            renderItem={route => (
+              <List.Item 
+                style={{ cursor: 'pointer', padding: '12px', borderRadius: 8 }}
+                onClick={() => handleAssignVehicle(route.id)}
+                className="hover:bg-white/5"
+              >
+                <List.Item.Meta
+                  avatar={<EnvironmentOutlined style={{ color: '#60a5fa', fontSize: 20 }} />}
+                  title={<span style={{ color: '#e4e4e7' }}>{route.name}</span>}
+                  description={
+                    <span style={{ color: '#71717a', fontSize: 12 }}>
+                      {route.stops.length} 个站点 · {route.vehicleIds.length} 辆车
+                    </span>
+                  }
+                />
+                <Button type="primary" size="small">
+                  分配
+                </Button>
+              </List.Item>
+            )}
+          />
+        )}
+      </Modal>
+    </div>
+  );
+}
+
+export default VehiclesPage;
