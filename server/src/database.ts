@@ -224,9 +224,40 @@ function createTables() {
     `CREATE TABLE IF NOT EXISTS market_history (
       id TEXT PRIMARY KEY,
       item_type TEXT NOT NULL,
+      item_id TEXT NOT NULL DEFAULT '',
+      item_name TEXT NOT NULL DEFAULT '',
       item_rarity TEXT NOT NULL,
       price INTEGER NOT NULL,
+      seller_id TEXT NOT NULL DEFAULT '',
+      seller_name TEXT NOT NULL DEFAULT '',
+      buyer_id TEXT NOT NULL DEFAULT '',
+      buyer_name TEXT NOT NULL DEFAULT '',
       sold_at INTEGER NOT NULL
+    )`,
+    `CREATE TABLE IF NOT EXISTS guild_logs (
+      id TEXT PRIMARY KEY,
+      guild_id TEXT NOT NULL,
+      player_id TEXT NOT NULL,
+      player_name TEXT NOT NULL,
+      type TEXT NOT NULL,
+      content TEXT NOT NULL,
+      materials TEXT DEFAULT '{}',
+      gold INTEGER DEFAULT 0,
+      contribution INTEGER DEFAULT 0,
+      created_at INTEGER NOT NULL
+    )`,
+    `CREATE TABLE IF NOT EXISTS dispatch_records (
+      id TEXT PRIMARY KEY,
+      player_id TEXT NOT NULL,
+      vehicle_id TEXT NOT NULL,
+      vehicle_name TEXT NOT NULL,
+      route_id TEXT NOT NULL DEFAULT '',
+      route_name TEXT NOT NULL DEFAULT '',
+      action TEXT NOT NULL,
+      passengers INTEGER DEFAULT 0,
+      start_stop TEXT DEFAULT '',
+      end_stop TEXT DEFAULT '',
+      created_at INTEGER NOT NULL
     )`,
     `CREATE TABLE IF NOT EXISTS guilds (
       id TEXT PRIMARY KEY,

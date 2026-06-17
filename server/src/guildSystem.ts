@@ -25,6 +25,37 @@ const MATERIAL_ICONS: Record<string, string> = {
 };
 
 export class GuildSystem {
+  private addLog(guildId: string, playerId: string, playerName: string, type: string, content: string, materials: Record<string, number> = {}, gold: number = 0, contribution: number = 0) {
+    const db = getDb();
+    db.prepare(`
+      INSERT INTO guild_logs (id, guild_id, player_id, player_name, type, content, materials, gold, contribution, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(uuidv4(), guildId, playerId, playerName, type, content, JSON.stringify(materials), gold, contribution, Date.now());
+  }
+
+  getGuildLogs(guildId: string, limit: number = 30): any[] {
+    const db = getDb();
+    const rows = db.prepare(`
+      SELECT * FROM guild_logs
+      WHERE guild_id = ?
+      ORDER BY created_at DESC
+      LIMIT ?
+    `).all(guildId, limit) as any[];
+
+    return rows.map(row => ({
+      id: row.id,
+      guildId: row.guild_id,
+      playerId: row.player_id,
+      playerName: row.player_name,
+      type: row.type,
+      content: row.content,
+      materials: JSON.parse(row.materials || '{}'),
+      gold: row.gold,
+      contribution: row.contribution,
+      createdAt: row.created_at,
+    }));
+  }
+
   createGuild(leaderId: string, name: string): { success: boolean; guild?: Guild; message: string } {
     const db = getDb();
     const leader = playerManager.getPlayer(leaderId);
@@ -179,10 +210,21 @@ export class GuildSystem {
       WHERE id = ?
     `).run(JSON.stringify(newMaterials), goldNum, contribution, guild.id);
 
+    const parts: string[] = [];
+    for (const [mat, amt] of Object.entries(cleanedMaterials)) {
+      parts.push(`${MATERIAL_ICONS[mat] || '📦'}${MATERIAL_NAMES[mat] || mat} x${amt}`);
+    }
+    if (goldNum > 0) {
+      parts.push(`💰金币 ${goldNum.toLocaleString()}`);
+    }
+    const content = `贡献了 ${parts.join('、')}，获得 ${contribution} 贡献值`;
+
+    this.addLog(guild.id, playerId, player.name, 'contribute', content, cleanedMaterials, goldNum, contribution);
+
     return { success: true, message: `贡献成功！获得 ${contribution} 贡献值`, contribution };
   }
 
-  upgradeHub(guildId: string): { success: boolean; message: string } {
+  upgradeHub(guildId: string, playerId?: string): { success: boolean; message: string } {
     const db = getDb();
     const guild = this.getGuild(guildId);
 
@@ -195,12 +237,12 @@ export class GuildSystem {
     
     for (const [material, amount] of Object.entries(cost.materials)) {
       if ((guild.materials[material] || 0) < amount) {
-        return { success: false, message: `材料不足：${material} 需要 ${amount}` };
+        return { success: false, message: `材料不足：${MATERIAL_NAMES[material] || material} 需要 ${amount}` };
       }
     }
 
     if (guild.gold < cost.gold) {
-      return { success: false, message: `公会金币不足，需要 ${cost.gold}` };
+      return { success: false, message: `公会金币不足，需要 ${cost.gold.toLocaleString()}` };
     }
 
     const newMaterials = { ...guild.materials };
@@ -219,7 +261,14 @@ export class GuildSystem {
       WHERE id = ?
     `).run(JSON.stringify(newMaterials), cost.gold, JSON.stringify(newBuffs), guildId);
 
-    return { success: true, message: `换乘枢纽升级成功！当前等级 ${guild.hubLevel + 1}` };
+    const newLevel = guild.hubLevel + 1;
+    const player = playerId ? playerManager.getPlayer(playerId) : null;
+    const playerName = player?.name || (guild.leaderId === playerId ? '会长' : '成员');
+
+    const content = `换乘枢纽升级到 Lv.${newLevel}！获得 ⚡调度+${cost.buffs.dispatchEfficiency}% 🔋能量+${cost.buffs.energyBonus}% 💰收入+${cost.buffs.revenueBonus}%`;
+    this.addLog(guildId, playerId || guild.leaderId, playerName, 'upgrade_hub', content, {}, cost.gold, 0);
+
+    return { success: true, message: `换乘枢纽升级成功！当前等级 ${newLevel}` };
   }
 
   getHubUpgradeProgress(guildId: string) {

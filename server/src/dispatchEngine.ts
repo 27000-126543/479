@@ -11,6 +11,38 @@ export class DispatchEngine {
   private broadcastInterval: NodeJS.Timeout | null = null;
   private playerBroadcastQueue: Set<string> = new Set();
 
+  addDispatchRecord(playerId: string, vehicleId: string, vehicleName: string, routeId: string, routeName: string, action: 'assign' | 'withdraw' | 'arrive', passengers: number = 0, startStop: string = '', endStop: string = '') {
+    const db = getDb();
+    db.prepare(`
+      INSERT INTO dispatch_records (id, player_id, vehicle_id, vehicle_name, route_id, route_name, action, passengers, start_stop, end_stop, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(uuidv4(), playerId, vehicleId, vehicleName, routeId, routeName, action, passengers, startStop, endStop, Date.now());
+  }
+
+  getDispatchRecords(playerId: string, limit: number = 20): any[] {
+    const db = getDb();
+    const rows = db.prepare(`
+      SELECT * FROM dispatch_records
+      WHERE player_id = ?
+      ORDER BY created_at DESC
+      LIMIT ?
+    `).all(playerId, limit) as any[];
+
+    return rows.map(row => ({
+      id: row.id,
+      playerId: row.player_id,
+      vehicleId: row.vehicle_id,
+      vehicleName: row.vehicle_name,
+      routeId: row.route_id,
+      routeName: row.route_name,
+      action: row.action,
+      passengers: row.passengers,
+      startStop: row.start_stop,
+      endStop: row.end_stop,
+      createdAt: row.created_at,
+    }));
+  }
+
   start(intervalMs: number = 1000) {
     if (!this.updateInterval) {
       this.updateInterval = setInterval(() => this.updateTrips(), intervalMs);

@@ -74,6 +74,12 @@ export const api = {
   getMarketListings: (itemType?: string) => 
     request<any>(`/market${itemType ? `?itemType=${itemType}` : ''}`),
   
+  getRecentSales: (limit?: number) =>
+    request<any>(`/market/recent-sales${limit ? `?limit=${limit}` : ''}`),
+  
+  getPlayerListings: (playerId: string) =>
+    request<any>(`/market/player/${playerId}`),
+  
   createListing: (data: any) =>
     request<any>('/market/list', {
       method: 'POST',
@@ -120,13 +126,17 @@ export const api = {
       body: JSON.stringify({ playerId, materials, gold }),
     }),
   
-  upgradeHub: (guildId: string) =>
+  upgradeHub: (guildId: string, playerId?: string) =>
     request<any>(`/guilds/${guildId}/upgrade-hub`, {
       method: 'POST',
+      body: JSON.stringify({ playerId }),
     }),
   
   getGuildUpgradeProgress: (guildId: string) =>
     request<any>(`/guilds/${guildId}/upgrade-progress`),
+  
+  getGuildLogs: (guildId: string, limit?: number) =>
+    request<any>(`/guilds/${guildId}/logs${limit ? `?limit=${limit}` : ''}`),
   
   getDailyReport: (playerId: string, date?: string) =>
     request<any>(`/reports/${playerId}/daily${date ? `?date=${date}` : ''}`),
@@ -145,4 +155,7 @@ export const api = {
   
   getActiveTrips: (playerId: string) =>
     request<any>(`/trips/${playerId}`),
+  
+  getDispatchRecords: (playerId: string, limit?: number) =>
+    request<any>(`/player/${playerId}/dispatch-records${limit ? `?limit=${limit}` : ''}`),
 };

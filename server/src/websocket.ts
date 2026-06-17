@@ -116,6 +116,10 @@ export function broadcastMarketUpdate() {
   io.emit('market:update', listings);
 }
 
+export function broadcastMarketSale(saleInfo: any) {
+  io.emit('market:sale', saleInfo);
+}
+
 export function broadcastLeaderboardUpdate() {
   const capacity = leaderboardSystem.getCachedLeaderboard('capacity') || leaderboardSystem.getLeaderboardByCapacity();
   const satisfaction = leaderboardSystem.getCachedLeaderboard('satisfaction') || leaderboardSystem.getLeaderboardBySatisfaction();

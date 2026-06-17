@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Row, Col, Card, Button, Tag, List, Input, InputNumber, message, Divider, Statistic, Progress, Select } from 'antd';
+import { Row, Col, Card, Button, Tag, List, Input, InputNumber, message, Divider, Statistic, Progress, Select, Timeline, Empty } from 'antd';
 import { 
   TeamOutlined, 
   PlusOutlined, 
@@ -8,6 +8,8 @@ import {
   BuildOutlined,
   ThunderboltOutlined,
   RocketOutlined,
+  HistoryOutlined,
+  ClockCircleOutlined,
 } from '@ant-design/icons';
 import { useGameStore } from '../store';
 import { api } from '../api';
@@ -22,6 +24,16 @@ const MATERIAL_OPTIONS = [
   { key: 'magic_core', name: '魔力核心', icon: '🔮' },
 ];
 
+const formatTime = (timestamp: number) => {
+  const date = new Date(timestamp);
+  const h = date.getHours().toString().padStart(2, '0');
+  const m = date.getMinutes().toString().padStart(2, '0');
+  const s = date.getSeconds().toString().padStart(2, '0');
+  const mo = (date.getMonth() + 1).toString().padStart(2, '0');
+  const d = date.getDate().toString().padStart(2, '0');
+  return `${mo}-${d} ${h}:${m}:${s}`;
+};
+
 function GuildPage() {
   const { player, refreshPlayerData } = useGameStore();
   const [guilds, setGuilds] = useState<Guild[]>([]);
@@ -33,6 +45,7 @@ function GuildPage() {
   });
   const [upgradeProgress, setUpgradeProgress] = useState<any>(null);
   const [loadingProgress, setLoadingProgress] = useState(false);
+  const [guildLogs, setGuildLogs] = useState<any[]>([]);
 
   useEffect(() => {
     loadGuilds();
@@ -41,6 +54,7 @@ function GuildPage() {
   useEffect(() => {
     if (myGuild?.id) {
       loadUpgradeProgress(myGuild.id);
+      loadGuildLogs(myGuild.id);
     }
   }, [myGuild?.id]);
 
@@ -73,6 +87,15 @@ function GuildPage() {
       console.error(error);
     } finally {
       setLoadingProgress(false);
+    }
+  };
+
+  const loadGuildLogs = async (guildId: string) => {
+    try {
+      const logs = await api.getGuildLogs(guildId, 20);
+      setGuildLogs(logs);
+    } catch (error) {
+      console.error(error);
     }
   };
 
@@ -144,12 +167,16 @@ function GuildPage() {
   };
 
   const handleUpgradeHub = async () => {
-    if (!myGuild) return;
+    if (!myGuild || !player) return;
 
     try {
-      const result = await api.upgradeHub(myGuild.id);
+      const result = await api.upgradeHub(myGuild.id, player.id);
       message.success(result.message);
-      await Promise.all([loadGuilds(), loadUpgradeProgress(myGuild.id)]);
+      await Promise.all([
+        loadGuilds(), 
+        loadUpgradeProgress(myGuild.id),
+        loadGuildLogs(myGuild.id),
+      ]);
     } catch (error: any) {
       message.error(error.message || '升级失败');
     }
@@ -527,6 +554,50 @@ function GuildPage() {
           </Col>
 
           <Col xs={24} lg={8}>
+            <Card 
+              title={<span style={{ color: '#e4e4e7', fontSize: 14 }}><HistoryOutlined /> 公会动态</span>} 
+              className="glass-card" 
+              bordered={false} 
+              size="small"
+              style={{ marginBottom: 16 }}
+            >
+              {guildLogs.length === 0 ? (
+                <Empty 
+                  description="暂无动态" 
+                  image={Empty.PRESENTED_IMAGE_SIMPLE}
+                  style={{ color: '#71717a', padding: '16px 0' }}
+                />
+              ) : (
+                <Timeline
+                  style={{ margin: 0, maxHeight: 400, overflowY: 'auto' }}
+                  items={guildLogs.map(log => ({
+                    color: log.type === 'upgrade_hub' ? '#fbbf24' : log.type === 'contribute' ? '#22c55e' : '#71717a',
+                    dot: log.type === 'upgrade_hub' 
+                      ? <RocketOutlined style={{ fontSize: 12 }} /> 
+                      : log.type === 'contribute'
+                        ? <PlusOutlined style={{ fontSize: 12 }} />
+                        : undefined,
+                    children: (
+                      <div style={{ fontSize: 12, lineHeight: 1.6 }}>
+                        <div style={{ color: '#e4e4e7', marginBottom: 2 }}>
+                          <span style={{ color: '#a78bfa' }}>{log.playerName}</span>
+                          <span style={{ color: '#71717a' }}> {log.content}</span>
+                        </div>
+                        {log.contribution > 0 && (
+                          <div style={{ color: '#fbbf24', fontSize: 11 }}>
+                            +{log.contribution} 贡献值
+                          </div>
+                        )}
+                        <div style={{ color: '#52525b', fontSize: 10, marginTop: 2 }}>
+                          {formatTime(log.createdAt)}
+                        </div>
+                      </div>
+                    ),
+                  }))}
+                />
+              )}
+            </Card>
+
             <Card title={<span style={{ color: '#e4e4e7' }}>所有公会</span>} className="glass-card" bordered={false} size="small">
               <List
                 size="small"

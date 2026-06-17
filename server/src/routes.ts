@@ -12,6 +12,7 @@ import {
   broadcastRoutesUpdate,
   broadcastTripsUpdate,
   broadcastMarketUpdate,
+  broadcastMarketSale,
   broadcastGlobalAnnouncement
 } from './websocket';
 import { VehicleType, Rarity, RouteStop } from './types';
@@ -111,6 +112,22 @@ router.post('/player/:id/vehicles/:vehicleId/assign', (req: Request, res: Respon
   }
 
   const vehicle = playerManager.getVehicle(req.params.vehicleId);
+  const route = playerManager.getRoute(routeId);
+  
+  if (vehicle && route) {
+    dispatchEngine.addDispatchRecord(
+      req.params.id,
+      vehicle.id,
+      vehicle.name,
+      route.id,
+      route.name,
+      'assign',
+      0,
+      route.stops[0]?.name || '',
+      route.stops[route.stops.length - 1]?.name || ''
+    );
+  }
+
   if (vehicle && vehicle.status === 'running') {
     dispatchEngine.startTrip(req.params.vehicleId, routeId);
   }
@@ -122,11 +139,41 @@ router.post('/player/:id/vehicles/:vehicleId/assign', (req: Request, res: Respon
 });
 
 router.post('/player/:id/vehicles/:vehicleId/remove', (req: Request, res: Response) => {
+  const vehicle = playerManager.getVehicle(req.params.vehicleId);
+  const route = vehicle?.currentRouteId ? playerManager.getRoute(vehicle.currentRouteId) : null;
+  
+  let passengers = 0;
+  let currentStop = '';
+  
+  const trips = dispatchEngine.getActiveTrips(req.params.id);
+  const vehicleTrip = trips.find((t: any) => t.vehicleId === req.params.vehicleId);
+  if (vehicleTrip) {
+    passengers = (vehicleTrip as any).passengers || 0;
+    if (route) {
+      const stopIdx = (vehicleTrip as any).currentStopIndex || 0;
+      currentStop = route.stops[stopIdx]?.name || '';
+    }
+  }
+
   dispatchEngine.cancelTripsForVehicle(req.params.vehicleId);
   const success = playerManager.removeVehicleFromRoute(req.params.id, req.params.vehicleId);
   
   if (!success) {
     return res.status(400).json({ error: '移除失败' });
+  }
+
+  if (vehicle && route) {
+    dispatchEngine.addDispatchRecord(
+      req.params.id,
+      vehicle.id,
+      vehicle.name,
+      route.id,
+      route.name,
+      'withdraw',
+      passengers,
+      currentStop,
+      route.stops[route.stops.length - 1]?.name || ''
+    );
   }
 
   broadcastVehiclesUpdate(req.params.id);
@@ -179,6 +226,17 @@ router.get('/market', (req: Request, res: Response) => {
   res.json(listings);
 });
 
+router.get('/market/recent-sales', (req: Request, res: Response) => {
+  const { limit } = req.query;
+  const sales = marketSystem.getRecentSales(Number(limit) || 20);
+  res.json(sales);
+});
+
+router.get('/market/player/:playerId', (req: Request, res: Response) => {
+  const listings = marketSystem.getPlayerListings(req.params.playerId);
+  res.json(listings);
+});
+
 router.get('/market/history', (req: Request, res: Response) => {
   const { itemType, itemRarity } = req.query;
   const history = marketSystem.getPriceHistory(
@@ -217,14 +275,14 @@ router.post('/market/:listingId/buy', (req: Request, res: Response) => {
     return res.status(400).json({ error: result.message });
   }
 
-  broadcastMarketUpdate();
   broadcastPlayerUpdate(buyerId);
+  broadcastMarketSale(result.saleInfo);
   
   const listing = result.listing;
   if (listing) {
     broadcastPlayerUpdate(listing.sellerId);
     broadcastGlobalAnnouncement(
-      `🎉 恭喜！${listing.itemName} 以 ${listing.price} 金币成交！`,
+      `🎉 恭喜！${listing.itemName} 以 ${listing.price.toLocaleString()} 金币成交！`,
       'success'
     );
   }
@@ -310,8 +368,15 @@ router.post('/guilds/contribute', (req: Request, res: Response) => {
   res.json(result);
 });
 
+router.get('/guilds/:id/logs', (req: Request, res: Response) => {
+  const { limit } = req.query;
+  const logs = guildSystem.getGuildLogs(req.params.id, Number(limit) || 30);
+  res.json(logs);
+});
+
 router.post('/guilds/:id/upgrade-hub', (req: Request, res: Response) => {
-  const result = guildSystem.upgradeHub(req.params.id);
+  const { playerId } = req.body;
+  const result = guildSystem.upgradeHub(req.params.id, playerId);
   
   if (!result.success) {
     return res.status(400).json({ error: result.message });
@@ -411,9 +476,15 @@ router.get('/player/:id/rank', (req: Request, res: Response) => {
   res.json(rank);
 });
 
-router.get('/trips/:playerId', (req: Request, res: Response) => {
-  const trips = dispatchEngine.getActiveTrips(req.params.playerId);
+router.get('/player/:id/trips', (req: Request, res: Response) => {
+  const trips = dispatchEngine.getActiveTrips(req.params.id);
   res.json(trips);
+});
+
+router.get('/player/:id/dispatch-records', (req: Request, res: Response) => {
+  const { limit } = req.query;
+  const records = dispatchEngine.getDispatchRecords(req.params.id, Number(limit) || 20);
+  res.json(records);
 });
 
 export default router;

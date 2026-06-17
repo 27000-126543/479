@@ -121,7 +121,7 @@ export class MarketSystem {
     return rows.map(row => this.rowToListing(row));
   }
 
-  buyListing(buyerId: string, listingId: string): { success: boolean; message: string; listing?: MarketListing } {
+  buyListing(buyerId: string, listingId: string): { success: boolean; message: string; listing?: MarketListing; saleInfo?: any } {
     const db = getDb();
     
     const tx = db.transaction(() => {
@@ -147,15 +147,25 @@ export class MarketSystem {
       db.prepare("UPDATE market_listings SET status = 'sold' WHERE id = ?").run(listingId);
 
       db.prepare(`
-        INSERT INTO market_history (id, item_type, item_rarity, price, sold_at)
-        VALUES (?, ?, ?, ?, ?)
-      `).run(uuidv4(), listingRow.item_type, listingRow.item_rarity, listingRow.price, Date.now());
+        INSERT INTO market_history (id, item_type, item_id, item_name, item_rarity, price, seller_id, seller_name, buyer_id, buyer_name, sold_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(uuidv4(), listingRow.item_type, listingRow.item_id, listingRow.item_name, listingRow.item_rarity, listingRow.price, listingRow.seller_id, listingRow.seller_name, buyerId, buyer.name, Date.now());
 
       const updatedListing = this.getListing(listingId);
       return { 
         success: true, 
         message: `购买成功！已花费 ${listingRow.price} 金币（5%手续费）`,
-        listing: updatedListing
+        listing: updatedListing,
+        saleInfo: {
+          listingId,
+          itemName: listingRow.item_name,
+          price: listingRow.price,
+          sellerId: listingRow.seller_id,
+          sellerName: listingRow.seller_name,
+          buyerId,
+          buyerName: buyer.name,
+          soldAt: Date.now(),
+        }
       };
     });
 
@@ -186,6 +196,29 @@ export class MarketSystem {
     `).all(itemType, itemRarity, since) as { price: number; sold_at: number }[];
 
     return rows.map(row => ({ price: row.price, soldAt: row.sold_at }));
+  }
+
+  getRecentSales(limit: number = 20): any[] {
+    const db = getDb();
+    const rows = db.prepare(`
+      SELECT * FROM market_history
+      ORDER BY sold_at DESC
+      LIMIT ?
+    `).all(limit) as any[];
+
+    return rows.map(row => ({
+      id: row.id,
+      itemType: row.item_type,
+      itemId: row.item_id,
+      itemName: row.item_name,
+      itemRarity: row.item_rarity,
+      price: row.price,
+      sellerId: row.seller_id,
+      sellerName: row.seller_name,
+      buyerId: row.buyer_id,
+      buyerName: row.buyer_name,
+      soldAt: row.sold_at,
+    }));
   }
 
   private cleanupExpired() {
